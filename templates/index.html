@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Video Downloader</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    body { 
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 50%, #16213e 100%);
+      min-height: 100vh;
+      padding: 40px 20px;
+    }
+    
+    .container {
+      max-width: 600px;
+      margin: 0 auto;
+    }
+    
+    .header {
+      text-align: center;
+      margin-bottom: 40px;
+    }
+    
+    .logo {
+      width: 70px;
+      height: 70px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 20px;
+      box-shadow: 0 15px 35px -5px rgba(102, 126, 234, 0.4);
+    }
+    
+    .logo svg {
+      width: 36px;
+      height: 36px;
+      fill: white;
+    }
+    
+    h1 {
+      color: white;
+      font-size: 28px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    
+    .tagline {
+      color: rgba(255, 255, 255, 0.5);
+      font-size: 15px;
+    }
+    
+    .card {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 24px;
+      padding: 30px;
+      margin-bottom: 20px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4);
+    }
+    
+    .search-box {
+      display: flex;
+      gap: 12px;
+    }
+    
+    .search-box input {
+      flex: 1;
+      padding: 16px 20px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 14px;
+      color: white;
+      font-size: 15px;
+      font-family: inherit;
+      transition: all 0.2s ease;
+    }
+    
+    .search-box input:focus {
+      outline: none;
+      border-color: #667eea;
+      background: rgba(255, 255, 255, 0.1);
+      box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.15);
+    }
+    
+    .search-box input::placeholder {
+      color: rgba(255, 255, 255, 0.4);
+    }
+    
+    .btn {
+      padding: 16px 28px;
+      border: none;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    
+    .btn-primary {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      box-shadow: 0 4px 15px -3px rgba(102, 126, 234, 0.4);
+    }
+    
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 25px -5px rgba(102, 126, 234, 0.5);
+    }
+    
+    .btn-success {
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      color: white;
+      width: 100%;
+      padding: 18px;
+      font-size: 16px;
+      box-shadow: 0 4px 15px -3px rgba(16, 185, 129, 0.4);
+    }
+    
+    .btn-success:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 25px -5px rgba(16, 185, 129, 0.5);
+    }
+    
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none !important;
+    }
+    
+    .preview {
+      display: none;
+      margin-top: 24px;
+      padding-top: 24px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    
+    .preview.show { display: block; }
+    
+    .preview-content {
+      display: flex;
+      gap: 16px;
+    }
+    
+    .preview-thumb {
+      width: 180px;
+      height: 100px;
+      border-radius: 12px;
+      object-fit: cover;
+      background: rgba(255, 255, 255, 0.1);
+      flex-shrink: 0;
+    }
+    
+    .preview-info {
+      flex: 1;
+      min-width: 0;
+    }
+    
+    .preview-title {
+      color: white;
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.4;
+      margin-bottom: 8px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    
+    .preview-meta {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    
+    .meta-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: rgba(255, 255, 255, 0.5);
+      font-size: 13px;
+    }
+    
+    .meta-item svg {
+      width: 16px;
+      height: 16px;
+      fill: currentColor;
+    }
+    
+    .options-card {
+      display: none;
+    }
+    
+    .options-card.show { display: block; }
+    
+    .options-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    
+    .option-group label {
+      display: block;
+      color: rgba(255, 255, 255, 0.7);
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 8px;
+    }
+    
+    .option-group select {
+      width: 100%;
+      padding: 14px 16px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      color: white;
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='rgba(255,255,255,0.5)' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+      background-size: 18px;
+      padding-right: 44px;
+    }
+    
+    .option-group select:focus {
+      outline: none;
+      border-color: #667eea;
+      box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.15);
+    }
+    
+    .option-group select option {
+      background: #1a1a2e;
+      color: white;
+    }
+    
+    .audio-options {
+      display: none;
+    }
+    
+    .audio-options.show {
+      display: block;
+    }
+    
+    .status {
+      text-align: center;
+      margin-top: 20px;
+      min-height: 24px;
+    }
+    
+    .status-text {
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.7);
+    }
+    
+    .status-error {
+      color: #f87171;
+    }
+    
+    .status-success {
+      color: #34d399;
+    }
+    
+    .loader {
+      display: none;
+      width: 44px;
+      height: 44px;
+      margin: 20px auto;
+      border: 3px solid rgba(255, 255, 255, 0.1);
+      border-top-color: #667eea;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    
+    .loader.show { display: block; }
+    
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    
+    .progress-container {
+      display: none;
+      margin: 20px 0;
+    }
+    
+    .progress-container.show {
+      display: block;
+    }
+    
+    .progress-info {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.7);
+    }
+    
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      border-radius: 10px;
+      transition: width 0.3s ease;
+      width: 0%;
+    }
+    
+    .progress-fill.preparing {
+      width: 100%;
+      background: linear-gradient(90deg, rgba(102, 126, 234, 0.3) 0%, rgba(102, 126, 234, 0.8) 50%, rgba(102, 126, 234, 0.3) 100%);
+      background-size: 200% 100%;
+      animation: shimmer 1.5s infinite;
+    }
+    
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    
+    .speed-indicator {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding: 10px 16px;
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 10px;
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.6);
+    }
+    
+    .speed-indicator.show {
+      display: inline-flex;
+    }
+    
+    .speed-indicator svg {
+      width: 16px;
+      height: 16px;
+      fill: currentColor;
+    }
+    
+    .speed-value {
+      color: #34d399;
+      font-weight: 600;
+    }
+    
+    @media (max-width: 550px) {
+      .search-box {
+        flex-direction: column;
+      }
+      .preview-content {
+        flex-direction: column;
+      }
+      .preview-thumb {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16/9;
+      }
+      .options-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    
+    .footer {
+      text-align: center;
+      margin-top: 40px;
+      padding: 20px;
+      color: rgba(255, 255, 255, 0.4);
+      font-size: 13px;
+    }
+    
+    .footer-badge {
+      display: inline-block;
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 500;
+      margin-bottom: 12px;
+    }
+    
+    .coffee-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding: 10px 20px;
+      background: linear-gradient(135deg, #ff813f 0%, #ffdd00 100%);
+      color: #000;
+      text-decoration: none;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      transition: all 0.2s ease;
+    }
+    
+    .coffee-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px -5px rgba(255, 129, 63, 0.4);
+    }
+    
+    .coffee-btn svg {
+      width: 20px;
+      height: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/>
+        </svg>
+      </div>
+      <h1>Video Downloader</h1>
+      <p class="tagline">Download videos from anywhere</p>
+    </div>
+    
+    <div class="card">
+      <div class="search-box">
+        <input type="text" id="url" placeholder="Paste video URL here...">
+        <button class="btn btn-primary" onclick="fetchInfo()">Fetch</button>
+      </div>
+      
+      <div id="preview" class="preview">
+        <div class="preview-content">
+          <img id="thumbnail" class="preview-thumb" src="" alt="">
+          <div class="preview-info">
+            <div id="title" class="preview-title"></div>
+            <div class="preview-meta">
+              <div id="duration-meta" class="meta-item">
+                <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z"/></svg>
+                <span id="duration"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div id="optionsCard" class="card options-card">
+      <div class="options-grid">
+        <div class="option-group">
+          <label>Format</label>
+          <select id="format" onchange="toggleAudioOptions()">
+            <option value="mp4">MP4 (Video)</option>
+            <option value="mp3">MP3 (Audio)</option>
+          </select>
+        </div>
+        
+        <div id="videoQuality" class="option-group">
+          <label>Video Quality</label>
+          <select id="quality"></select>
+        </div>
+        
+        <div id="audioQuality" class="option-group audio-options">
+          <label>Audio Quality</label>
+          <select id="audioQualitySelect">
+            <option value="320">320 kbps (Best)</option>
+            <option value="256">256 kbps (High)</option>
+            <option value="192" selected>192 kbps (Standard)</option>
+            <option value="128">128 kbps (Medium)</option>
+            <option value="96">96 kbps (Low)</option>
+          </select>
+        </div>
+      </div>
+      
+      <button id="downloadBtn" class="btn btn-success" onclick="startDownload()">
+        Download Now
+      </button>
+    </div>
+    
+    <div id="loader" class="loader"></div>
+    
+    <div class="status">
+      <p id="status" class="status-text"></p>
+    </div>
+    
+    <div id="progressContainer" class="progress-container">
+      <div class="progress-info">
+        <span id="progressText">Preparing download...</span>
+        <span id="progressPercent"></span>
+      </div>
+      <div class="progress-bar">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+      <div style="text-align: center;">
+        <div id="speedIndicator" class="speed-indicator">
+          <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z"/></svg>
+          Speed: <span id="speedValue" class="speed-value">--</span>
+        </div>
+      </div>
+    </div>
+    
+    <div class="footer">
+      <div class="footer-badge">100% Free to Use</div>
+      <div>Made by Mustafa Essam</div>
+      <a href="https://buymeacoffee.com/itsmustafa" target="_blank" class="coffee-btn">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.9 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z"/></svg>
+        Buy me a coffee
+      </a>
+    </div>
+  </div>
+
+  <script>
+    let currentUrl = "";
+    let videoQualities = [];
+
+    function toggleAudioOptions() {
+      const format = document.getElementById("format").value;
+      const videoQuality = document.getElementById("videoQuality");
+      const audioQuality = document.getElementById("audioQuality");
+      
+      if (format === "mp3") {
+        videoQuality.style.display = "none";
+        audioQuality.classList.add("show");
+      } else {
+        videoQuality.style.display = "block";
+        audioQuality.classList.remove("show");
+      }
+    }
+
+    async function fetchInfo() {
+      const url = document.getElementById("url").value.trim();
+      const status = document.getElementById("status");
+      const loader = document.getElementById("loader");
+      const preview = document.getElementById("preview");
+      const optionsCard = document.getElementById("optionsCard");
+
+      if (!url) {
+        status.innerText = "Please enter a URL";
+        status.className = "status-text status-error";
+        return;
+      }
+
+      preview.classList.remove("show");
+      optionsCard.classList.remove("show");
+      status.innerText = "Fetching video info...";
+      status.className = "status-text";
+      loader.classList.add("show");
+
+      const formData = new FormData();
+      formData.append("url", url);
+
+      try {
+        const response = await fetch("/info", {
+          method: "POST",
+          body: formData
+        });
+
+        loader.classList.remove("show");
+        const data = await response.json();
+
+        if (!response.ok) {
+          status.innerText = data.error || "Failed to fetch info";
+          status.className = "status-text status-error";
+          return;
+        }
+
+        currentUrl = url;
+        videoQualities = data.qualities || [];
+
+        document.getElementById("thumbnail").src = data.thumbnail || "";
+        document.getElementById("title").innerText = data.title || "Unknown Title";
+        
+        const durationEl = document.getElementById("duration");
+        const durationMeta = document.getElementById("duration-meta");
+        if (data.duration) {
+          durationEl.innerText = data.duration;
+          durationMeta.style.display = "flex";
+        } else {
+          durationMeta.style.display = "none";
+        }
+
+        const qualitySelect = document.getElementById("quality");
+        qualitySelect.innerHTML = "";
+        
+        if (videoQualities.length > 0) {
+          videoQualities.forEach(q => {
+            const option = document.createElement("option");
+            option.value = q.height;
+            option.innerText = q.label;
+            qualitySelect.appendChild(option);
+          });
+        } else {
+          const option = document.createElement("option");
+          option.value = "0";
+          option.innerText = "Best Available";
+          qualitySelect.appendChild(option);
+        }
+
+        preview.classList.add("show");
+        optionsCard.classList.add("show");
+        status.innerText = "";
+
+      } catch (err) {
+        loader.classList.remove("show");
+        status.innerText = err.message;
+        status.className = "status-text status-error";
+      }
+    }
+
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    }
+
+    function formatSpeed(bytesPerSec) {
+      if (bytesPerSec === 0) return '--';
+      const k = 1024;
+      if (bytesPerSec < k) return bytesPerSec.toFixed(0) + ' B/s';
+      if (bytesPerSec < k * k) return (bytesPerSec / k).toFixed(1) + ' KB/s';
+      return (bytesPerSec / (k * k)).toFixed(1) + ' MB/s';
+    }
+
+    async function startDownload() {
+      const url = currentUrl || document.getElementById("url").value.trim();
+      const format = document.getElementById("format").value;
+      const quality = document.getElementById("quality").value;
+      const audioQuality = document.getElementById("audioQualitySelect").value;
+      const status = document.getElementById("status");
+      const loader = document.getElementById("loader");
+      const downloadBtn = document.getElementById("downloadBtn");
+      const progressContainer = document.getElementById("progressContainer");
+      const progressFill = document.getElementById("progressFill");
+      const progressText = document.getElementById("progressText");
+      const progressPercent = document.getElementById("progressPercent");
+      const speedIndicator = document.getElementById("speedIndicator");
+      const speedValue = document.getElementById("speedValue");
+
+      if (!url) {
+        status.innerText = "Please fetch a video first";
+        status.className = "status-text status-error";
+        return;
+      }
+
+      status.innerText = "";
+      status.className = "status-text";
+      loader.classList.remove("show");
+      downloadBtn.disabled = true;
+      
+      progressContainer.classList.add("show");
+      progressFill.classList.add("preparing");
+      progressFill.style.width = "";
+      progressText.innerText = "Preparing download...";
+      progressPercent.innerText = "";
+      speedIndicator.classList.remove("show");
+      speedValue.innerText = "--";
+
+      const formData = new FormData();
+      formData.append("url", url);
+      formData.append("format", format);
+      formData.append("quality", quality);
+      formData.append("audio_quality", audioQuality);
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/download", true);
+      xhr.responseType = "blob";
+
+      let startTime = Date.now();
+      let lastLoaded = 0;
+      let lastTime = startTime;
+
+      xhr.onprogress = function(e) {
+        progressFill.classList.remove("preparing");
+        speedIndicator.classList.add("show");
+
+        if (e.lengthComputable) {
+          const percent = Math.round((e.loaded / e.total) * 100);
+          progressFill.style.width = percent + "%";
+          progressPercent.innerText = percent + "%";
+          progressText.innerText = "Downloading: " + formatBytes(e.loaded) + " / " + formatBytes(e.total);
+        } else {
+          progressText.innerText = "Downloading: " + formatBytes(e.loaded);
+          progressFill.style.width = "50%";
+          progressPercent.innerText = "";
+        }
+
+        const now = Date.now();
+        const timeDiff = (now - lastTime) / 1000;
+        if (timeDiff >= 0.5) {
+          const bytesDiff = e.loaded - lastLoaded;
+          const speed = bytesDiff / timeDiff;
+          speedValue.innerText = formatSpeed(speed);
+          lastLoaded = e.loaded;
+          lastTime = now;
+        }
+      };
+
+      xhr.onload = function() {
+        progressFill.classList.remove("preparing");
+        progressContainer.classList.remove("show");
+        speedIndicator.classList.remove("show");
+        downloadBtn.disabled = false;
+
+        if (xhr.status === 200) {
+          const blob = xhr.response;
+          const downloadURL = window.URL.createObjectURL(blob);
+
+          const a = document.createElement("a");
+          a.href = downloadURL;
+
+          const cd = xhr.getResponseHeader("Content-Disposition") || "";
+          const match = cd.match(/filename="?(.*?)"?$/);
+          a.download = match ? match[1] : "download." + format;
+
+          a.click();
+          window.URL.revokeObjectURL(downloadURL);
+
+          status.innerText = "Download complete!";
+          status.className = "status-text status-success";
+        } else {
+          try {
+            const reader = new FileReader();
+            reader.onload = function() {
+              const data = JSON.parse(reader.result);
+              status.innerText = data.error || "Download failed";
+              status.className = "status-text status-error";
+            };
+            reader.readAsText(xhr.response);
+          } catch {
+            status.innerText = "Download failed";
+            status.className = "status-text status-error";
+          }
+        }
+      };
+
+      xhr.onerror = function() {
+        progressFill.classList.remove("preparing");
+        progressContainer.classList.remove("show");
+        speedIndicator.classList.remove("show");
+        downloadBtn.disabled = false;
+        status.innerText = "Connection error. Please try again.";
+        status.className = "status-text status-error";
+      };
+
+      xhr.send(formData);
+    }
+
+    document.getElementById("url").addEventListener("keypress", function(e) {
+      if (e.key === "Enter") {
+        fetchInfo();
+      }
+    });
+  </script>
+</body>
+</html>
