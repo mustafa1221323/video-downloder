@@ -1,0 +1,5 @@
+flask>=3.0
+yt-dlp[default]>=2025.11.12
+imageio-ffmpeg
+deno
+pywebview

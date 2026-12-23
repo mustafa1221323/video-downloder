@@ -1,0 +1,26 @@
+name: Build Windows app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+      - name: Build exe
+        shell: pwsh
+        run: |
+          $deno = (Get-Command deno.exe).Source
+          pyinstaller --onefile --noconsole --name VideoDownloader --add-data "app.html;." --add-binary "$deno;." --collect-all yt_dlp --collect-all yt_dlp_ejs --collect-all imageio_ffmpeg server.py
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" dist/VideoDownloader.exe --title "Video Downloader ${{ github.run_number }}" --notes "Windows app" --latest

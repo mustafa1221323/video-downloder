@@ -1,0 +1,154 @@
+"""Desktop app: its own window, downloading on this computer."""
+import os
+import sys
+import threading
+import uuid
+from pathlib import Path
+
+# Bundled files are unpacked to _MEIPASS when running as an .exe.
+BUNDLE = getattr(sys, "_MEIPASS", None)
+# Lets yt-dlp find deno (needed for YouTube).
+os.environ["PATH"] = (BUNDLE or os.path.dirname(sys.executable)) + os.pathsep + os.environ.get("PATH", "")
+
+import imageio_ffmpeg
+from flask import Flask, abort, jsonify, request, send_from_directory
+from yt_dlp import YoutubeDL
+
+PORT = 5000
+ROOT = Path(BUNDLE or Path(__file__).resolve().parent)
+SAVE_DIR = Path.home() / "Downloads"
+jobs = {}
+app = Flask(__name__, static_folder=None)
+
+
+@app.before_request
+def guard():
+    # Only this app's own window may control the downloader.
+    if request.host != f"127.0.0.1:{PORT}":
+        abort(403)
+    if request.headers.get("Origin") not in (None, f"http://127.0.0.1:{PORT}"):
+        abort(403)
+
+
+def body_with_url():
+    data = request.get_json(silent=True) or {}
+    url = str(data.get("url", "")).strip()
+    if not url.lower().startswith(("http://", "https://")):
+        abort(400)
+    return data, url
+
+
+def base_options():
+    return {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "noprogress": True,
+        "color": "no_color",
+        "ffmpeg_location": imageio_ffmpeg.get_ffmpeg_exe(),
+    }
+
+
+def clean_error(error):
+    return str(error).replace("ERROR: ", "")[:300]
+
+
+@app.get("/")
+def index():
+    return send_from_directory(ROOT, "app.html")
+
+
+@app.post("/info")
+def info():
+    _, url = body_with_url()
+    try:
+        with YoutubeDL(base_options()) as ydl:
+            data = ydl.extract_info(url, download=False)
+    except Exception as e:
+        return jsonify(error=clean_error(e)), 500
+
+    heights = sorted({f["height"] for f in data.get("formats", []) if f.get("height")}, reverse=True)
+    names = {2160: "4K (2160p)", 1440: "2K (1440p)"}
+    qualities = [{"height": h, "label": names.get(h, f"{h}p")} for h in heights]
+
+    duration = int(data.get("duration") or 0)
+    hours, rest = divmod(duration, 3600)
+    mins, secs = divmod(rest, 60)
+    text = f"{hours}:{mins:02d}:{secs:02d}" if hours else f"{mins}:{secs:02d}"
+
+    return jsonify(
+        title=data.get("title", "Unknown Title"),
+        thumbnail=data.get("thumbnail", ""),
+        duration=text if duration else "",
+        qualities=qualities or [{"height": 0, "label": "Best Available"}],
+    )
+
+
+def run_job(job, url, options):
+    def on_progress(d):
+        job.update(
+            done=d.get("downloaded_bytes") or 0,
+            total=d.get("total_bytes") or d.get("total_bytes_estimate") or 0,
+            speed=d.get("speed") or 0,
+            state="downloading" if d["status"] == "downloading" else "processing",
+        )
+
+    options["progress_hooks"] = [on_progress]
+    try:
+        with YoutubeDL(options) as ydl:
+            ydl.extract_info(url, download=True)
+        job["state"] = "finished"
+    except Exception as e:
+        job.update(state="error", error=clean_error(e))
+
+
+@app.post("/download")
+def download():
+    data, url = body_with_url()
+    try:
+        height = int(data.get("quality", 0))
+        bitrate = int(data.get("audio_quality", 192))
+    except (TypeError, ValueError):
+        abort(400)
+
+    SAVE_DIR.mkdir(parents=True, exist_ok=True)
+    options = base_options()
+    if data.get("format") == "mp3":
+        options.update(
+            format="bestaudio/best",
+            outtmpl=str(SAVE_DIR / f"%(title).150B [%(id)s] {bitrate}k.%(ext)s"),
+            postprocessors=[{
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": str(bitrate),
+            }],
+        )
+    else:
+        limit = f"[height<={height}]" if height > 0 else ""
+        options.update(
+            format=f"bestvideo{limit}+bestaudio/best{limit}/best",
+            format_sort=["res", "vcodec:h264", "acodec:aac"],
+            merge_output_format="mp4",
+            outtmpl=str(SAVE_DIR / "%(title).150B [%(id)s] %(height&{}p|)s.%(ext)s"),
+        )
+
+    job_id = uuid.uuid4().hex
+    jobs[job_id] = {"state": "starting", "folder": str(SAVE_DIR)}
+    threading.Thread(target=run_job, args=(jobs[job_id], url, options), daemon=True).start()
+    return jsonify(id=job_id)
+
+
+@app.get("/progress/<job_id>")
+def progress(job_id):
+    return jsonify(jobs.get(job_id) or abort(404))
+
+
+if __name__ == "__main__":
+    import webview
+
+    # A windowed .exe has no console to write to.
+    if sys.stdout is None:
+        sys.stdout = sys.stderr = open(os.devnull, "w")
+    threading.Thread(target=app.run, kwargs={"host": "127.0.0.1", "port": PORT}, daemon=True).start()
+    webview.create_window("Video Downloader", f"http://127.0.0.1:{PORT}", width=700, height=850)
+    webview.start()
