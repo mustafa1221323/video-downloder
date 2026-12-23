@@ -1,8 +1,12 @@
 """Desktop app: its own window, downloading on this computer."""
+import json
 import os
+import subprocess
 import sys
 import threading
 import uuid
+import webbrowser
+from urllib.parse import quote
 from pathlib import Path
 
 # Bundled files are unpacked to _MEIPASS when running as an .exe.
@@ -17,6 +21,15 @@ from yt_dlp import YoutubeDL
 PORT = 5000
 ROOT = Path(BUNDLE or Path(__file__).resolve().parent)
 SAVE_DIR = Path.home() / "Downloads"
+STATE_FILE = Path(os.environ.get("APPDATA") or Path.home()) / "VideoDownloader.json"
+SITES = {
+    "youtube": "https://www.youtube.com/results?search_query={}",
+    "tiktok": "https://www.tiktok.com/search?q={}",
+    "spotify": "https://open.spotify.com/search/{}",
+    "soundcloud": "https://soundcloud.com/search?q={}",
+    "instagram": "https://www.instagram.com/explore/search/keyword/?q={}",
+    "google": "https://www.google.com/search?q={}",
+}
 jobs = {}
 app = Flask(__name__, static_folder=None)
 
@@ -51,6 +64,85 @@ def base_options():
 
 def clean_error(error):
     return str(error).replace("ERROR: ", "")[:300]
+
+
+def load_state():
+    try:
+        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(**changes):
+    try:
+        STATE_FILE.write_text(json.dumps({**load_state(), **changes}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def create_shortcut():
+    script = (
+        "$p = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Video Downloader.lnk';"
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($p);"
+        "$s.TargetPath = $env:APP_EXE; $s.Save()"
+    )
+    subprocess.run(
+        ["powershell", "-NoProfile", "-Command", script],
+        env={**os.environ, "APP_EXE": sys.executable},
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+@app.get("/state")
+def state():
+    saved = load_state()
+    can_ask = sys.platform == "win32" and bool(BUNDLE) and not saved.get("asked")
+    return jsonify(last=saved.get("last", ""), ask_shortcut=can_ask)
+
+
+@app.post("/shortcut")
+def shortcut():
+    if (request.get_json(silent=True) or {}).get("create") is True:
+        try:
+            create_shortcut()
+        except (OSError, subprocess.SubprocessError):
+            return jsonify(error="Could not create the shortcut."), 500
+    save_state(asked=True)
+    return jsonify(ok=True)
+
+
+@app.post("/search")
+def search():
+    query = str((request.get_json(silent=True) or {}).get("query", "")).strip()
+    if not query:
+        abort(400)
+    save_state(last=query)
+    try:
+        with YoutubeDL({**base_options(), "extract_flat": True}) as ydl:
+            data = ydl.extract_info(f"ytsearch8:{query}", download=False)
+    except Exception as e:
+        return jsonify(error=clean_error(e)), 500
+    return jsonify(results=[
+        {"title": v.get("title", ""), "url": v.get("url", ""),
+         "thumbnail": (v.get("thumbnails") or [{}])[0].get("url", "")}
+        for v in data.get("entries", [])
+    ])
+
+
+@app.post("/open")
+def open_site():
+    data = request.get_json(silent=True) or {}
+    template = SITES.get(data.get("site"))
+    if not template:
+        abort(400)
+    query = str(data.get("query", "")).strip()
+    if query:
+        save_state(last=query)
+    # With nothing typed, open the site's home page.
+    home = template.split("/", 3)
+    webbrowser.open(template.format(quote(query, safe="")) if query else "/".join(home[:3]))
+    return jsonify(ok=True)
 
 
 @app.get("/")
@@ -143,7 +235,33 @@ def progress(job_id):
     return jsonify(jobs.get(job_id) or abort(404))
 
 
+def has_webview2():
+    """The app window needs Microsoft's WebView2, which some older PCs lack."""
+    import winreg
+    key = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    places = [
+        (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\" + key),
+        (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\" + key),
+        (winreg.HKEY_CURRENT_USER, "SOFTWARE\\" + key),
+    ]
+    for hive, path in places:
+        try:
+            with winreg.OpenKey(hive, path) as handle:
+                if winreg.QueryValueEx(handle, "pv")[0] not in ("", "0.0.0.0"):
+                    return True
+        except OSError:
+            pass
+    return False
+
+
 if __name__ == "__main__":
+    if sys.platform == "win32" and not has_webview2():
+        import ctypes
+        message = "This PC needs Microsoft WebView2 to run the app. Download it now?\n\nInstall it, then open the app again."
+        if ctypes.windll.user32.MessageBoxW(None, message, "Video Downloader", 0x24) == 6:
+            webbrowser.open("https://go.microsoft.com/fwlink/p/?LinkId=2124703")
+        sys.exit()
+
     import webview
 
     # A windowed .exe has no console to write to.

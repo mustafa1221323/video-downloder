@@ -398,6 +398,9 @@
       font-weight: 500;
       margin-bottom: 12px;
     }
+    .site { padding:8px 14px; border:1px solid rgba(255,255,255,.2); border-radius:20px; background:rgba(255,255,255,.08); color:white; cursor:pointer; }
+    .result { display:flex; gap:12px; align-items:center; width:100%; margin-top:10px; padding:8px; border:0; border-radius:12px; background:rgba(255,255,255,.06); color:white; text-align:left; cursor:pointer; }
+    .result img { width:96px; height:54px; object-fit:cover; border-radius:8px; }
   </style>
 </head>
 <body>
@@ -412,6 +415,29 @@
       <p class="tagline">Download videos from anywhere</p>
     </div>
     
+    <div id="ask" class="card" style="display:none; color:white">
+      <p style="margin-bottom:14px">Add a shortcut to your desktop?</p>
+      <button class="btn btn-primary" onclick="answerShortcut(true)">Yes</button>
+      <button class="btn btn-primary" onclick="answerShortcut(false)">No</button>
+    </div>
+
+    <div class="card">
+      <div class="search-box">
+        <input type="text" id="query" placeholder="Search for videos...">
+        <button class="btn btn-primary" onclick="search()">Search</button>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px">
+        <button class="site" onclick="openSite('youtube')">YouTube</button>
+        <button class="site" onclick="openSite('tiktok')">TikTok</button>
+        <button class="site" onclick="openSite('spotify')">Spotify</button>
+        <button class="site" onclick="openSite('soundcloud')">SoundCloud</button>
+        <button class="site" onclick="openSite('instagram')">Instagram</button>
+        <button class="site" onclick="openSite('google')">Google</button>
+      </div>
+      <p style="color:#999; font-size:12px; margin-top:8px">These open your last search in the browser. Spotify is for browsing only.</p>
+      <div id="results"></div>
+    </div>
+
     <div class="card">
       <div class="search-box">
         <input type="text" id="url" placeholder="Paste video URL here...">
@@ -507,6 +533,56 @@
       });
     }
 
+
+    const el = id => document.getElementById(id);
+
+    async function search() {
+      const query = el("query").value.trim();
+      if (!query) return;
+      const box = el("results");
+      box.style.color = "white";
+      box.textContent = "Searching...";
+      try {
+        const response = await post("/search", { query });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        box.textContent = data.results.length ? "" : "Nothing found.";
+        for (const video of data.results) {
+          const row = document.createElement("button");
+          const image = document.createElement("img");
+          const name = document.createElement("span");
+          row.className = "result";
+          image.src = video.thumbnail;
+          name.textContent = video.title;
+          row.append(image, name);
+          row.onclick = () => {
+            el("url").value = video.url;
+            fetchInfo();
+            el("url").scrollIntoView();
+          };
+          box.append(row);
+        }
+      } catch (error) {
+        box.textContent = error.message || "Search failed.";
+      }
+    }
+
+    function openSite(site) {
+      post("/open", { site, query: el("query").value.trim() });
+    }
+
+    async function answerShortcut(create) {
+      const response = await post("/shortcut", { create });
+      if (response.ok) el("ask").style.display = "none";
+      else el("ask").querySelector("p").textContent = "Could not create the shortcut.";
+    }
+
+    el("query").addEventListener("keypress", e => { if (e.key === "Enter") search(); });
+
+    fetch(API + "/state").then(r => r.json()).then(state => {
+      el("query").value = state.last;
+      if (state.ask_shortcut) el("ask").style.display = "block";
+    });
 
     function toggleAudioOptions() {
       const format = document.getElementById("format").value;
