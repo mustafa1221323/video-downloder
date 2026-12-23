@@ -1,3 +1,0 @@
-# Put your GitHub Pages address on its own line, without a path.
-# Example: https://yourname.github.io
-https://mustafa1221323.github.io
