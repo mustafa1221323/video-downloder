@@ -1,18 +1,16 @@
 """Desktop app: its own window, downloading on this computer."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import uuid
 import webbrowser
-from urllib.parse import quote
 from pathlib import Path
 
 # Bundled files are unpacked to _MEIPASS when running as an .exe.
 BUNDLE = getattr(sys, "_MEIPASS", None)
-# Lets yt-dlp find deno (needed for YouTube).
-os.environ["PATH"] = (BUNDLE or os.path.dirname(sys.executable)) + os.pathsep + os.environ.get("PATH", "")
 
 import imageio_ffmpeg
 from flask import Flask, abort, jsonify, request, send_from_directory
@@ -22,14 +20,14 @@ PORT = 5000
 ROOT = Path(BUNDLE or Path(__file__).resolve().parent)
 SAVE_DIR = Path.home() / "Downloads"
 STATE_FILE = Path(os.environ.get("APPDATA") or Path.home()) / "VideoDownloader.json"
-SITES = {
-    "youtube": "https://www.youtube.com/results?search_query={}",
-    "tiktok": "https://www.tiktok.com/search?q={}",
-    "spotify": "https://open.spotify.com/search/{}",
-    "soundcloud": "https://soundcloud.com/search?q={}",
-    "instagram": "https://www.instagram.com/explore/search/keyword/?q={}",
-    "google": "https://www.google.com/search?q={}",
-}
+DEFAULT_SITES = [
+    {"name": "YouTube", "url": "https://www.youtube.com/results?search_query={}"},
+    {"name": "TikTok", "url": "https://www.tiktok.com/search?q={}"},
+    {"name": "Spotify", "url": "https://open.spotify.com/search/{}"},
+    {"name": "SoundCloud", "url": "https://soundcloud.com/search?q={}"},
+    {"name": "Instagram", "url": "https://www.instagram.com/explore/search/keyword/?q={}"},
+    {"name": "Google", "url": "https://www.google.com/search?q={}"},
+]
 jobs = {}
 app = Flask(__name__, static_folder=None)
 
@@ -39,7 +37,12 @@ def guard():
     # Only this app's own window may control the downloader.
     if request.host != f"127.0.0.1:{PORT}":
         abort(403)
-    if request.headers.get("Origin") not in (None, f"http://127.0.0.1:{PORT}"):
+    origin = request.headers.get("Origin")
+    if origin in (None, f"http://127.0.0.1:{PORT}"):
+        return
+    # The browser extension may only start downloads and read their progress.
+    from_extension = origin.startswith(("chrome-extension://", "moz-extension://"))
+    if not (from_extension and (request.path == "/download" or request.path.startswith("/progress/"))):
         abort(403)
 
 
@@ -52,7 +55,7 @@ def body_with_url():
 
 
 def base_options():
-    return {
+    options = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
@@ -60,6 +63,10 @@ def base_options():
         "color": "no_color",
         "ffmpeg_location": imageio_ffmpeg.get_ffmpeg_exe(),
     }
+    # The .exe carries QuickJS, a small JavaScript engine that YouTube support needs.
+    if BUNDLE:
+        options["js_runtimes"] = {"quickjs": {"path": os.path.join(BUNDLE, "qjs.exe")}}
+    return options
 
 
 def clean_error(error):
@@ -98,7 +105,8 @@ def create_shortcut():
 def state():
     saved = load_state()
     can_ask = sys.platform == "win32" and bool(BUNDLE) and not saved.get("asked")
-    return jsonify(last=saved.get("last", ""), ask_shortcut=can_ask)
+    sites = saved.get("sites", DEFAULT_SITES)
+    return jsonify(ask_shortcut=can_ask, ask_extension=not saved.get("asked_extension"), sites=sites)
 
 
 @app.post("/shortcut")
@@ -112,37 +120,51 @@ def shortcut():
     return jsonify(ok=True)
 
 
-@app.post("/search")
-def search():
-    query = str((request.get_json(silent=True) or {}).get("query", "")).strip()
-    if not query:
+def is_web_link(url):
+    return url.lower().startswith(("http://", "https://"))
+
+
+@app.post("/sites")
+def save_sites():
+    sites = (request.get_json(silent=True) or {}).get("sites")
+    if not isinstance(sites, list):
         abort(400)
-    save_state(last=query)
-    try:
-        with YoutubeDL({**base_options(), "extract_flat": True}) as ydl:
-            data = ydl.extract_info(f"ytsearch8:{query}", download=False)
-    except Exception as e:
-        return jsonify(error=clean_error(e)), 500
-    return jsonify(results=[
-        {"title": v.get("title", ""), "url": v.get("url", ""),
-         "thumbnail": (v.get("thumbnails") or [{}])[0].get("url", "")}
-        for v in data.get("entries", [])
-    ])
+    cleaned = []
+    for site in sites:
+        name = str(site.get("name", "")).strip()
+        url = str(site.get("url", "")).strip()
+        if not name or not is_web_link(url):
+            abort(400)
+        cleaned.append({"name": name, "url": url})
+    save_state(sites=cleaned)
+    return jsonify(ok=True)
 
 
 @app.post("/open")
 def open_site():
     data = request.get_json(silent=True) or {}
-    template = SITES.get(data.get("site"))
-    if not template:
+    url = str(data.get("url", ""))
+    if not is_web_link(url):
         abort(400)
-    query = str(data.get("query", "")).strip()
-    if query:
-        save_state(last=query)
-    # With nothing typed, open the site's home page.
-    home = template.split("/", 3)
-    webbrowser.open(template.format(quote(query, safe="")) if query else "/".join(home[:3]))
+    webbrowser.open(url)
     return jsonify(ok=True)
+
+
+@app.post("/extension")
+def extension():
+    browser = (request.get_json(silent=True) or {}).get("browser")
+    save_state(asked_extension=True)
+    if browser not in ("chrome", "firefox"):
+        return jsonify(ok=True)
+    # Copy it somewhere permanent: the .exe's unpacked files vanish on exit.
+    folder = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "VideoDownloader" / "extension"
+    try:
+        shutil.copytree(ROOT / "extension", folder, dirs_exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(folder)
+    except OSError:
+        return jsonify(error="Could not copy the extension."), 500
+    return jsonify(folder=str(folder))
 
 
 @app.get("/")

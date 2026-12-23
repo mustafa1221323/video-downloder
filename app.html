@@ -401,6 +401,7 @@
     .site { padding:8px 14px; border:1px solid rgba(255,255,255,.2); border-radius:20px; background:rgba(255,255,255,.08); color:white; cursor:pointer; }
     .result { display:flex; gap:12px; align-items:center; width:100%; margin-top:10px; padding:8px; border:0; border-radius:12px; background:rgba(255,255,255,.06); color:white; text-align:left; cursor:pointer; }
     .result img { width:96px; height:54px; object-fit:cover; border-radius:8px; }
+    .field { display:block; width:100%; margin-bottom:8px; padding:10px 12px; border:1px solid rgba(255,255,255,.2); border-radius:10px; background:rgba(255,255,255,.08); color:white; }
   </style>
 </head>
 <body>
@@ -421,21 +422,12 @@
       <button class="btn btn-primary" onclick="answerShortcut(false)">No</button>
     </div>
 
-    <div class="card">
-      <div class="search-box">
-        <input type="text" id="query" placeholder="Search for videos...">
-        <button class="btn btn-primary" onclick="search()">Search</button>
-      </div>
-      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px">
-        <button class="site" onclick="openSite('youtube')">YouTube</button>
-        <button class="site" onclick="openSite('tiktok')">TikTok</button>
-        <button class="site" onclick="openSite('spotify')">Spotify</button>
-        <button class="site" onclick="openSite('soundcloud')">SoundCloud</button>
-        <button class="site" onclick="openSite('instagram')">Instagram</button>
-        <button class="site" onclick="openSite('google')">Google</button>
-      </div>
-      <p style="color:#999; font-size:12px; margin-top:8px">These open your last search in the browser. Spotify is for browsing only.</p>
-      <div id="results"></div>
+    <div id="extCard" class="card" style="display:none; color:white">
+      <p style="margin-bottom:12px">Add the Download button to your browser?</p>
+      <button class="site" onclick="addExtension('chrome')">Chrome</button>
+      <button class="site" onclick="addExtension('firefox')">Firefox</button>
+      <button class="site" onclick="addExtension('no')">No thanks</button>
+      <p id="extSteps" style="margin-top:12px; font-size:14px; line-height:1.7; white-space:pre-line"></p>
     </div>
 
     <div class="card">
@@ -460,6 +452,23 @@
       </div>
     </div>
     
+    <div class="card">
+      <div id="sites" style="display:flex; flex-wrap:wrap; gap:8px"></div>
+      <div style="display:flex; gap:8px; margin-top:12px">
+        <button id="editBtn" class="site" onclick="toggleEdit()">Edit</button>
+        <button class="site" onclick="showForm(-1)">+ Add</button>
+      </div>
+      <button class="site" style="margin-top:8px" onclick="el('extCard').style.display='block'">Browser extension</button>
+      <div id="siteForm" style="display:none; margin-top:12px">
+        <input id="siteName" class="field" placeholder="Name">
+        <input id="siteUrl" class="field" placeholder="https://...">
+        <button class="site" onclick="saveForm()">Save</button>
+        <button class="site" onclick="el('siteForm').style.display='none'">Cancel</button>
+        <span id="siteError" style="color:#f87171; font-size:13px"></span>
+      </div>
+      <p style="color:#999; font-size:12px; margin-top:8px">Buttons open the site in your browser.</p>
+    </div>
+
     <div id="optionsCard" class="card options-card">
       <div class="options-grid">
         <div class="option-group">
@@ -536,39 +545,72 @@
 
     const el = id => document.getElementById(id);
 
-    async function search() {
-      const query = el("query").value.trim();
-      if (!query) return;
-      const box = el("results");
-      box.style.color = "white";
-      box.textContent = "Searching...";
-      try {
-        const response = await post("/search", { query });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
-        box.textContent = data.results.length ? "" : "Nothing found.";
-        for (const video of data.results) {
-          const row = document.createElement("button");
-          const image = document.createElement("img");
-          const name = document.createElement("span");
-          row.className = "result";
-          image.src = video.thumbnail;
-          name.textContent = video.title;
-          row.append(image, name);
-          row.onclick = () => {
-            el("url").value = video.url;
-            fetchInfo();
-            el("url").scrollIntoView();
-          };
-          box.append(row);
-        }
-      } catch (error) {
-        box.textContent = error.message || "Search failed.";
-      }
+    let sites = [], editing = false, formIndex = -1;
+
+    function renderSites() {
+      el("sites").textContent = "";
+      sites.forEach((site, index) => {
+        const open = document.createElement("button");
+        open.className = "site";
+        open.textContent = editing ? "✎ " + site.name : site.name;
+        open.onclick = () => editing ? showForm(index)
+          : post("/open", { url: site.url.includes("{}") ? new URL(site.url).origin : site.url });
+        el("sites").append(open);
+        if (!editing) return;
+        const remove = document.createElement("button");
+        remove.className = "site";
+        remove.textContent = "✕";
+        remove.title = "Delete " + site.name;
+        remove.onclick = () => {
+          el("siteForm").style.display = "none";
+          saveSites(sites.filter((_, i) => i !== index));
+        };
+        el("sites").append(remove);
+      });
+      el("editBtn").textContent = editing ? "Done" : "Edit";
     }
 
-    function openSite(site) {
-      post("/open", { site, query: el("query").value.trim() });
+    function toggleEdit() {
+      editing = !editing;
+      el("siteForm").style.display = "none";
+      renderSites();
+    }
+
+    function showForm(index) {
+      formIndex = index;
+      el("siteName").value = index < 0 ? "" : sites[index].name;
+      el("siteUrl").value = index < 0 ? "" : sites[index].url;
+      el("siteError").textContent = "";
+      el("siteForm").style.display = "block";
+    }
+
+    async function saveSites(list) {
+      const response = await post("/sites", { sites: list });
+      if (response.ok) {
+        sites = list;
+        renderSites();
+      }
+      return response.ok;
+    }
+
+    async function saveForm() {
+      const site = { name: el("siteName").value.trim(), url: el("siteUrl").value.trim() };
+      const list = [...sites];
+      if (formIndex < 0) list.push(site);
+      else list[formIndex] = site;
+      if (await saveSites(list)) el("siteForm").style.display = "none";
+      else el("siteError").textContent = "Enter a name and a link starting with https://";
+    }
+
+    async function addExtension(browser) {
+      const response = await post("/extension", { browser });
+      const data = await response.json();
+      if (browser === "no") return el("extCard").style.display = "none";
+      if (!response.ok) return el("extSteps").textContent = data.error;
+      const steps = browser === "chrome"
+        ? "1. In Chrome, type chrome://extensions in the address bar.\n2. Turn on Developer mode.\n3. Click Load unpacked and choose this folder:\n"
+        : "1. In Firefox, type about:debugging#/runtime/this-firefox in the address bar.\n2. Click Load Temporary Add-on.\n3. Choose manifest.json in this folder (repeat after restarting Firefox):\n";
+      el("extSteps").textContent = steps + data.folder + "\nKeep this app open while downloading.";
     }
 
     async function answerShortcut(create) {
@@ -577,10 +619,10 @@
       else el("ask").querySelector("p").textContent = "Could not create the shortcut.";
     }
 
-    el("query").addEventListener("keypress", e => { if (e.key === "Enter") search(); });
-
     fetch(API + "/state").then(r => r.json()).then(state => {
-      el("query").value = state.last;
+      if (state.ask_extension) el("extCard").style.display = "block";
+      sites = state.sites;
+      renderSites();
       if (state.ask_shortcut) el("ask").style.display = "block";
     });
 

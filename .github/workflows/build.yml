@@ -17,8 +17,9 @@ jobs:
       - name: Build exe
         shell: pwsh
         run: |
-          $deno = (Get-Command deno.exe).Source
-          pyinstaller --onefile --noconsole --name VideoDownloader --add-data "app.html;." --add-binary "$deno;." --collect-all yt_dlp --collect-all yt_dlp_ejs --collect-all imageio_ffmpeg server.py
+          Invoke-WebRequest https://github.com/quickjs-ng/quickjs/releases/download/v0.11.0/qjs-windows-x86_64.exe -OutFile qjs.exe
+          if ((Get-FileHash qjs.exe).Hash -ne "9c67a8e6e5aea3a3b40d0f80c0f81c67b6d293d3c02a038d38c73d9b6f10c062") { throw "qjs.exe checksum mismatch" }
+          pyinstaller --onefile --noconsole --name VideoDownloader --add-data "app.html;." --add-data "extension;extension" --add-binary "qjs.exe;." --collect-all yt_dlp --collect-all yt_dlp_ejs --collect-all imageio_ffmpeg server.py
       - name: Publish release
         shell: pwsh
         env:

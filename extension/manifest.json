@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Video Downloader Button",
+  "version": "1.0",
+  "description": "Send the video you are watching to the Video Downloader app.",
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["content.js"] }],
+  "host_permissions": ["http://127.0.0.1:5000/*"],
+  "browser_specific_settings": {
+    "gecko": { "id": "video-downloader@mustafa1221323", "data_collection_permissions": { "required": ["none"] } }
+  }
+}
